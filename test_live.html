@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voiceplay Bubbles — Live Consonant Streaming Tester (SageMaker)</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; overflow: hidden; background: #000; height: 100vh; width: 100vw; position: relative; }
+    .topbar {
+      position: fixed; top: 0; right: 0; z-index: 20;
+      display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+      background: #fff; padding: 10px 16px; border-bottom-left-radius: 16px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+    }
+    .card {
+      background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px;
+      padding: 8px 12px; min-width: 220px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #9ca3af; display: inline-block; }
+    .dot.voice { background: #0ea5e9; }
+    .dot.cons { background: #10b981; box-shadow: 0 0 0 6px rgba(16,185,129,0.25); }
+    .dot.warm { background: #f59e0b; }
+    .bar-bg { width: 100%; height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .bar-fill { height: 100%; width: 0%; background: #0ea5e9; transition: width 75ms linear; }
+    .bar-fill.cons { background: #10b981; }
+    .badge { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: #ecfdf5; color: #047857; font-weight: 600; }
+    .meta { font-size: 11px; color: #4b5563; margin-top: 4px; }
+    button {
+      border: none; border-radius: 999px; padding: 8px 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-live { background: #059669; color: #fff; }
+    .btn-muted { background: #ef4444; color: #fff; }
+    .btn-ping { background: #2563eb; color: #fff; }
+    .logbox {
+      position: fixed; bottom: 12px; left: 12px; z-index: 20;
+      width: 390px; max-height: 170px; overflow-y: auto;
+      background: rgba(17,24,39,0.88); color: #e5e7eb;
+      font-family: ui-monospace, monospace; font-size: 11px;
+      padding: 10px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12);
+    }
+    .bubble {
+      position: absolute;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      transition: top 0.2s ease-out, left 0.2s ease-out;
+      pointer-events: none;
+      box-shadow: inset -6px -6px 14px rgba(0,0,0,0.28), inset 6px 6px 14px rgba(255,255,255,0.45);
+    }
+    .title {
+      position: fixed; top: 18px; left: 20px; z-index: 15;
+      font-size: 24px; font-weight: 800; color: #fff;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.6);
+    }
+  </style>
+</head>
+<body>
+  <div class="title">VOICE PLAY — Live SageMaker Consonant Bubbles</div>
+
+  <div class="topbar">
+    <div class="card">
+      <div class="row">
+        <div>
+          <span id="statusDot" class="dot"></span>
+          <strong id="statusText" style="font-size:13px; margin-left:4px;">Initializing...</strong>
+        </div>
+        <span id="noiseBadge" class="badge">-0.0 dB</span>
+      </div>
+      <div class="bar-bg"><div id="voiceBar" class="bar-fill"></div></div>
+      <div class="meta">
+        Consonant: <strong id="probText">0%</strong> · SageMaker: <strong id="smStatus">checking</strong> · <span id="latText">0 ms</span>
+      </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:3px; font-size:12px; font-weight:600; color:#1f2937;">
+      <label><input type="radio" name="detType" value="letters" checked /> Consonant Letters</label>
+      <label><input type="radio" name="detType" value="sounds" /> Consonant Sounds</label>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:4px;">
+      <label style="font-size:12px; font-weight:700;">Sensitivity: <span id="threshVal">35</span></label>
+      <input id="thresh" type="range" min="0" max="100" step="5" value="35" />
+    </div>
+
+    <button id="muteBtn" class="btn-live">Live Mic</button>
+    <button id="pingBtn" class="btn-ping">Warmup Ping</button>
+  </div>
+
+  <div id="logbox" class="logbox">Waiting for microphone permission...</div>
+
+  <script>
+    const BUBBLE_COLORS = [
+      'radial-gradient(circle at 30% 30%, #ff9a9e, #ef4444)',
+      'radial-gradient(circle at 30% 30%, #93c5fd, #2563eb)',
+      'radial-gradient(circle at 30% 30%, #86efac, #16a34a)',
+      'radial-gradient(circle at 30% 30%, #fde047, #eab308)',
+      'radial-gradient(circle at 30% 30%, #d8b4fe, #9333ea)',
+      'radial-gradient(circle at 30% 30%, #f9a8d4, #db2777)',
+      'radial-gradient(circle at 30% 30%, #67e8f9, #0891b2)'
+    ];
+    const TOTAL_BUBBLES = 45;
+    const TARGET_SR = 16000;
+    const CHUNK_SAMPLES = 1600;
+    const OVERLAP_SAMPLES = 400;
+
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const noiseBadge = document.getElementById('noiseBadge');
+    const voiceBar = document.getElementById('voiceBar');
+    const probText = document.getElementById('probText');
+    const smStatus = document.getElementById('smStatus');
+    const latText = document.getElementById('latText');
+    const threshEl = document.getElementById('thresh');
+    const threshVal = document.getElementById('threshVal');
+    const muteBtn = document.getElementById('muteBtn');
+    const pingBtn = document.getElementById('pingBtn');
+    const logbox = document.getElementById('logbox');
+
+    let isMuted = false;
+    let inFlight = false;
+    let isConsonant = false;
+    let lastConsonantTs = 0;
+    let sustainedVowelFrames = 0;
+    let consonantStreak = 0;
+    let continuousSpeechChunks = 0;
+    let noiseFloor = 0.005;
+    const sessionId = 'vp_html_' + Date.now();
+
+    // Create 45 Voiceplay bubbles at the bottom
+    const bubbles = Array.from({ length: TOTAL_BUBBLES }, (_, idx) => {
+      const el = document.createElement('div');
+      el.className = 'bubble';
+      const size = (7 + Math.random() * 4).toFixed(2) + 'vw';
+      const state = {
+        el,
+        top: 90,
+        left: (idx / TOTAL_BUBBLES) * 100
+      };
+      el.style.width = size;
+      el.style.height = size;
+      el.style.top = state.top + '%';
+      el.style.left = state.left + '%';
+      el.style.background = BUBBLE_COLORS[idx % BUBBLE_COLORS.length];
+      document.body.appendChild(el);
+      return state;
+    });
+
+    // Animate bubbles: shoot upward when consonant is detected, settle gently when silent
+    setInterval(() => {
+      for (const b of bubbles) {
+        const randomBurst = Math.random() * 8;
+        const horizontalBurst = Math.random() * 15;
+        if (isConsonant && !isMuted) {
+          b.top = Math.max(5, b.top - randomBurst * 2.5);
+          b.left = Math.max(2, Math.min(98, b.left + (Math.random() < 0.5 ? horizontalBurst : -horizontalBurst)));
+        } else {
+          b.top = Math.min(90, b.top + randomBurst * 0.35);
+          b.left = Math.max(2, Math.min(98, b.left + (Math.random() < 0.5 ? randomBurst * 0.15 : -randomBurst * 0.15)));
+        }
+        b.el.style.top = b.top + '%';
+        b.el.style.left = b.left + '%';
+      }
+    }, 100);
+
+    function log(msg) {
+      const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      logbox.innerHTML = line + '<br/>' + logbox.innerHTML.split('<br/>').slice(0, 25).join('<br/>');
+    }
+
+    threshEl.addEventListener('input', () => {
+      threshVal.textContent = threshEl.value;
+    });
+
+    muteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      muteBtn.textContent = isMuted ? 'Muted' : 'Live Mic';
+      muteBtn.className = isMuted ? 'btn-muted' : 'btn-live';
+      if (isMuted) {
+        isConsonant = false;
+        voiceBar.style.width = '0%';
+        statusText.textContent = 'Mic Muted';
+      }
+    });
+
+    async function checkHealth() {
+      smStatus.textContent = 'pinging...';
+      try {
+        const r = await fetch('/api/health');
+        const d = await r.json();
+        smStatus.textContent = d.status || 'unknown';
+        log('Health: ' + JSON.stringify(d));
+      } catch (e) {
+        smStatus.textContent = 'error';
+        log('Health error: ' + e.message);
+      }
+    }
+    pingBtn.addEventListener('click', checkHealth);
+
+    function downsample(input, rate) {
+      if (rate === TARGET_SR) return input;
+      const ratio = rate / TARGET_SR;
+      const outLen = Math.max(1, Math.floor(input.length / ratio));
+      const out = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const s = Math.floor(i * ratio);
+        const e = Math.min(input.length, Math.floor((i + 1) * ratio));
+        let sum = 0;
+        for (let j = s; j < e; j++) sum += input[j];
+        out[i] = sum / Math.max(1, e - s);
+      }
+      return out;
+    }
+
+    function f32ToB64(arr) {
+      const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(bin);
+    }
+
+    async function sendSlice(pcm16k) {
+      if (isMuted) return;
+      let sq = 0;
+      for (let i = 0; i < pcm16k.length; i++) sq += pcm16k[i] * pcm16k[i];
+      const rms = Math.sqrt(sq / Math.max(1, pcm16k.length));
+      const gate = Math.max(0.004, noiseFloor * 1.35);
+
+      if (rms < gate) {
+        noiseFloor = 0.92 * noiseFloor + 0.08 * rms;
+        voiceBar.style.width = '0%';
+        probText.textContent = '0%';
+        statusDot.className = 'dot';
+        statusText.textContent = 'Noise Filtered';
+        sustainedVowelFrames = 0;
+        consonantStreak = 0;
+        continuousSpeechChunks = 0;
+        if (Date.now() - lastConsonantTs > 180) isConsonant = false;
+        return;
+      }
+
+      if (inFlight) return;
+      inFlight = true;
+      const t0 = performance.now();
+
+      try {
+        const probThreshold = Math.min(0.92, Math.max(0.45, 0.45 + (Number(threshEl.value) / 100) * 0.47));
+        const detType = document.querySelector('input[name="detType"]:checked')?.value || 'letters';
+        const res = await fetch('/api/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pcm_f32_base64: f32ToB64(pcm16k),
+            threshold: probThreshold,
+            session_id: sessionId,
+            detection_type: detType
+          })
+        });
+        const data = await res.json();
+        const rtt = Math.round(performance.now() - t0);
+        latText.textContent = `${rtt} ms (model ${data.latency_ms ?? 0} ms)`;
+
+        if (data.warming_up) {
+          smStatus.textContent = 'warming_up';
+          statusDot.className = 'dot warm';
+          statusText.textContent = 'Warming up...';
+          return;
+        }
+        smStatus.textContent = 'ready';
+
+        const lvl = Math.min(100, Math.round(((data.filtered_rms || 0) / 0.12) * 100));
+        voiceBar.style.width = lvl + '%';
+        voiceBar.className = 'bar-fill' + (data.is_consonant ? ' cons' : '');
+        noiseBadge.textContent = `-${Number(data.noise_reduction_db || 0).toFixed(1)} dB`;
+        probText.textContent = Math.round((data.consonant_probability || 0) * 100) + '%';
+
+        if (data.voice_detected) {
+          continuousSpeechChunks++;
+        } else {
+          continuousSpeechChunks = 0;
+        }
+
+        // Suppress continuous multi-word sentences (>650ms speech) unless it's a pure sustained consonant (p >= 0.92)
+        const isSentenceSpeech = continuousSpeechChunks > 6 && (data.consonant_probability || 0) < 0.92;
+
+        if (data.is_consonant && !isSentenceSpeech) {
+          consonantStreak++;
+          const allowBounce = sustainedVowelFrames < 2 || consonantStreak >= 2;
+          if (allowBounce) {
+            lastConsonantTs = Date.now();
+            isConsonant = true;
+            sustainedVowelFrames = 0;
+            statusDot.className = 'dot cons';
+            statusText.textContent = 'Consonant!';
+            log(`Consonant! p=${data.consonant_probability} rms=${data.filtered_rms} (${rtt}ms)`);
+          }
+        } else {
+          consonantStreak = 0;
+          if (Date.now() - lastConsonantTs > 180) isConsonant = false;
+          if (isSentenceSpeech) {
+            statusDot.className = 'dot voice';
+            statusText.textContent = 'Sentence Ignored';
+          } else if (data.voice_detected) {
+            sustainedVowelFrames++;
+            statusDot.className = 'dot voice';
+            statusText.textContent = 'Clean Voice (Vowel)';
+          } else {
+            sustainedVowelFrames = 0;
+            statusDot.className = 'dot';
+            statusText.textContent = 'Noise Filtered';
+          }
+        }
+      } catch (e) {
+        log('Stream error: ' + e.message);
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    async function initAudio() {
+      checkHealth();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
+      });
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') await ctx.resume();
+      const src = ctx.createMediaStreamSource(stream);
+
+      const workletCode = `
+        class P extends AudioWorkletProcessor {
+          process(inputs) {
+            const i = inputs[0];
+            if (i && i[0] && i[0].length) this.port.postMessage(i[0].slice(0));
+            return true;
+          }
+        }
+        registerProcessor('p', P);
+      `;
+      const url = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      const node = new AudioWorkletNode(ctx, 'p');
+
+      let ring = new Float32Array(0);
+      let tail = new Float32Array(0);
+
+      node.port.onmessage = (ev) => {
+        if (!(ev.data instanceof Float32Array)) return;
+        const ds = downsample(ev.data, ctx.sampleRate);
+        const comb = new Float32Array(ring.length + ds.length);
+        comb.set(ring, 0);
+        comb.set(ds, ring.length);
+        ring = comb;
+
+        while (ring.length >= CHUNK_SAMPLES) {
+          const chunk = ring.subarray(0, CHUNK_SAMPLES);
+          ring = ring.subarray(CHUNK_SAMPLES);
+          const win = new Float32Array(tail.length + chunk.length);
+          win.set(tail, 0);
+          win.set(chunk, tail.length);
+          tail = chunk.subarray(Math.max(0, chunk.length - OVERLAP_SAMPLES));
+          sendSlice(win);
+        }
+      };
+
+      src.connect(node);
+      node.connect(ctx.destination);
+      statusText.textContent = 'Noise Filtered';
+      log('Live AudioWorklet streaming started.');
+    }
+
+    initAudio().catch((e) => log('Mic init failed: ' + e.message));
+  </script>
+</body>
+</html>

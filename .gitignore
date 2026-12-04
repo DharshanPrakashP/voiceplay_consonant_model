@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+data/en_in_cache/
+model.tar.gz
+.DS_Store
