@@ -99,6 +99,32 @@
       'radial-gradient(circle at 30% 30%, #f9a8d4, #db2777)',
       'radial-gradient(circle at 30% 30%, #67e8f9, #0891b2)'
     ];
+    const IPA_MAP = [
+      ['dʒ', 'J'], ['nʒ', 'J'], ['tʃ', 'CH'],
+      ['b', 'B'], ['d', 'D'], ['f', 'F'], ['ɡ', 'G'], ['h', 'H'], ['j', 'Y'],
+      ['k', 'K'], ['l', 'L'], ['m', 'M'], ['n', 'N'], ['ŋ', 'NG'], ['p', 'P'],
+      ['ɹ', 'R'], ['s', 'S'], ['ʃ', 'SH'], ['t', 'T'], ['θ', 'TH'], ['ð', 'TH'],
+      ['v', 'V'], ['w', 'W'], ['z', 'Z'], ['ʒ', 'ZH']
+    ];
+    function mapPhonemes(ph) {
+      if (!ph) return '';
+      const out = [];
+      let i = 0;
+      while (i < ph.length) {
+        let hit = false;
+        for (const [ipa, lbl] of IPA_MAP) {
+          if (ph.startsWith(ipa, i)) {
+            if (!out.includes(lbl)) out.push(lbl);
+            i += ipa.length;
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) i++;
+      }
+      return out.slice(0, 2).join(' + ');
+    }
+
     const TOTAL_BUBBLES = 45;
     const TARGET_SR = 16000;
     const CHUNK_SAMPLES = 1600;
@@ -292,9 +318,10 @@
             lastConsonantTs = Date.now();
             isConsonant = true;
             sustainedVowelFrames = 0;
+            const mapped = mapPhonemes(data.phonemes || '');
             statusDot.className = 'dot cons';
-            statusText.textContent = 'Consonant!';
-            log(`Consonant! [${data.phonemes || ''}] p=${data.consonant_probability} rms=${data.filtered_rms} (${rtt}ms)`);
+            statusText.textContent = mapped ? `Consonant: ${mapped}` : 'Consonant!';
+            log(`Consonant! ${mapped || '-'} [${data.phonemes || ''}] p=${data.consonant_probability} (${rtt}ms)`);
           }
         } else {
           consonantStreak = 0;
