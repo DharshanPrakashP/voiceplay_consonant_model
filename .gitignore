@@ -2,5 +2,6 @@
 __pycache__/
 *.pyc
 data/en_in_cache/
+data/librispeech/
 model.tar.gz
 .DS_Store
