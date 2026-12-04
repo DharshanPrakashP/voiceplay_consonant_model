@@ -17,14 +17,16 @@ DEFAULT_S3_KEY = "talksplash-consonant-model/model.tar.gz"
 
 def build_model_tar(out_tar: str = "model.tar.gz") -> str:
     root = os.path.dirname(os.path.abspath(__file__))
-    weights = os.path.join(root, "models", "consonant_state.pt")
-    if not os.path.exists(weights):
-        raise FileNotFoundError(f"Missing trained weights: {weights}. Run src/train_gpu.py first.")
+    pt_path = os.path.join(root, "models", "w2v_phoneme_qint8.pt")
+    vocab_path = os.path.join(root, "models", "w2v_vocab.json")
+    if not os.path.exists(pt_path) or not os.path.exists(vocab_path):
+        raise FileNotFoundError("Missing w2v_phoneme_qint8.pt or w2v_vocab.json. Run src/export_wav2vec2.py first.")
 
     tar_path = os.path.join(root, out_tar)
     with tarfile.open(tar_path, "w:gz") as tar:
-        tar.add(weights, arcname="consonant_state.pt")
-        for fname in ("inference.py", "denoise.py", "features.py", "model_gpu.py"):
+        tar.add(pt_path, arcname="w2v_phoneme_qint8.pt")
+        tar.add(vocab_path, arcname="w2v_vocab.json")
+        for fname in ("inference.py", "denoise.py"):
             tar.add(os.path.join(root, "src", fname), arcname=f"code/{fname}")
     print(f"Packaged {tar_path}")
     return tar_path
@@ -36,7 +38,7 @@ def deploy(
     bucket: str = DEFAULT_BUCKET,
     s3_key: str = DEFAULT_S3_KEY,
     endpoint_name: str = "talksplash-consonant-serverless",
-    memory_mb: int = 2048,
+    memory_mb: int = 4096,
     max_concurrency: int = 5,
     wait: bool = True,
 ) -> None:

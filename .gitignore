@@ -4,4 +4,5 @@ __pycache__/
 data/en_in_cache/
 data/librispeech/
 model.tar.gz
+models/w2v_phoneme_qint8.pt
 .DS_Store

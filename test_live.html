@@ -294,7 +294,7 @@
             sustainedVowelFrames = 0;
             statusDot.className = 'dot cons';
             statusText.textContent = 'Consonant!';
-            log(`Consonant! p=${data.consonant_probability} rms=${data.filtered_rms} (${rtt}ms)`);
+            log(`Consonant! [${data.phonemes || ''}] p=${data.consonant_probability} rms=${data.filtered_rms} (${rtt}ms)`);
           }
         } else {
           consonantStreak = 0;

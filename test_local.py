@@ -52,11 +52,14 @@ def main() -> None:
         ("letters_k.npy", True),
         ("letters_s.npy", True),
         ("letters_t.npy", True),
+        ("syllables_ja.npy", True),
+        ("syllables_ta.npy", True),
         ("syllables_ka.npy", True),
         ("syllables_pa.npy", True),
         ("sustained_sss.npy", True),
         ("vowels_ae.npy", False),
         ("vowels_ah.npy", False),
+        ("vowels_eh.npy", False),
         ("vowels_eee.npy", False),
         ("vowels_ooo.npy", False),
     ]:
@@ -64,11 +67,11 @@ def main() -> None:
         if os.path.exists(fpath):
             full = np.load(fpath).astype(np.float32)
             if fname.startswith("vowels_") and full.size >= 4800:
-                pcm = full[1600:4800]
-            elif fname in {"letters_s.npy", "sustained_sss.npy"} and full.size >= 3200:
-                pcm = full[-3200:]
+                pcm = full[1200:6000] if full.size >= 6000 else full[1200:]
+            elif fname in {"letters_s.npy", "sustained_sss.npy"} and full.size >= 4800:
+                pcm = full[-4800:]
             else:
-                pcm = full[:3200]
+                pcm = full[:4800] if full.size >= 4800 else full
             res = detector.predict(base64.b64encode(pcm.tobytes()).decode("utf-8"), threshold=0.5, session_id="en_in")
             print(f"{fname}:", res)
             assert res["is_consonant"] == expected, f"Expected {expected} for {fname}, got {res}"
