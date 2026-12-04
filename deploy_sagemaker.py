@@ -38,7 +38,7 @@ def deploy(
     bucket: str = DEFAULT_BUCKET,
     s3_key: str = DEFAULT_S3_KEY,
     endpoint_name: str = "talksplash-consonant-serverless",
-    memory_mb: int = 4096,
+    memory_mb: int = 3072,
     max_concurrency: int = 5,
     wait: bool = True,
 ) -> None:

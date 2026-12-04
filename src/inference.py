@@ -137,6 +137,11 @@ class ConsonantDetector:
         if len(cons_toks) == 1 and cons_toks[0] == "ɡ" and len(vow_toks) >= 1 and max_cons < 0.88:
             cons_toks = []
 
+        # Guard against the /j/ ("y") glide in the vowel letter "U" ("yoo" -> ju/jʊ) and breathy "h" vowel onsets
+        phoneme_str = "".join(decoded_tokens)
+        if phoneme_str in {"ju", "jʊ", "jw", "hu", "hʊ", "hi", "he"}:
+            cons_toks = []
+
         if detection_type == "sounds":
             # Pure consonant sounds: require clear consonant phoneme and not vowel-dominated
             has_cons = len(cons_toks) > 0 and max_cons >= 0.72 and not (len(vow_toks) >= 2 and mean_vow > 0.35)
